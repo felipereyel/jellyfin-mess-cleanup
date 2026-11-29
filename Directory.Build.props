@@ -1,0 +1,11 @@
+<Project>
+  <!-- Central version pinning: bump these to re-target the plugin at another Jellyfin release. -->
+  <PropertyGroup>
+    <JellyfinVersion>10.10.*</JellyfinVersion>
+    <LangVersion>latest</LangVersion>
+    <!-- Plugin version shown in the catalog; bump on each release and keep in sync with the manifest. -->
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+</Project>

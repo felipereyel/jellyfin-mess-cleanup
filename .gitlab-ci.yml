@@ -1,0 +1,65 @@
+# CI/CD: build the plugin, package it as a Jellyfin catalog release and publish it
+# on GitLab Pages. After the first successful run on the default branch, the URL to
+# paste into Jellyfin (Dashboard -> Plugins -> Repositories) is:
+#
+#   https://<namespace>.gitlab.io/<project>/manifest.json
+#
+# (= $CI_PAGES_URL/manifest.json, printed in the pages job log and shown on
+#  Deploy -> Pages).
+
+stages:
+  - build
+  - deploy
+
+variables:
+  # Plugin version. Bump here on each release; it overrides the csproj version,
+  # so the DLL, the .abp and the manifest stay in sync automatically.
+  PLUGIN_VERSION: "1.0.0.0"
+
+build:
+  stage: build
+  image: mcr.microsoft.com/dotnet/sdk:8.0
+  script:
+    - dotnet build -c Release
+        -p:Version=$PLUGIN_VERSION
+        -p:AssemblyVersion=$PLUGIN_VERSION
+        -p:FileVersion=$PLUGIN_VERSION
+        src/Jellyfin.Plugin.MessCleanup
+    - test -f src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll
+  artifacts:
+    paths:
+      - src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll
+      - src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.xml
+
+# Job named "pages" + public/ artifact = GitLab Pages deployment.
+pages:
+  stage: deploy
+  image: python:3.12-alpine
+  needs: [build]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - python3 scripts/make_catalog.py
+        --dll src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll
+        --out public
+        --base-url "$CI_PAGES_URL"
+        --source-url "$CI_PROJECT_URL"
+        --version "$PLUGIN_VERSION"
+    - cat public/manifest.json
+  artifacts:
+    paths:
+      - public
+
+# Optional: on a tag (v1.x.y.z) also upload the .abp as a generic package, so there
+# is a permanent, versioned download independent of Pages.
+release-package:
+  stage: deploy
+  image: curlimages/curl:latest
+  needs: [pages]
+  rules:
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file "public/Jellyfin.Plugin.MessCleanup.abp"
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/mess-cleanup/${PLUGIN_VERSION}/Jellyfin.Plugin.MessCleanup.abp"

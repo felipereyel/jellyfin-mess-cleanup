@@ -1,0 +1,180 @@
+<div id="messCleanupPage" data-role="page" class="page type-interior fullWidthContent messCleanupPage"
+     data-helpurl="https://github.com/yourname/jellyfin-mess-cleanup/blob/main/README.md"
+     data-require="emby-input,emby-button,emby-checkbox,emby-select">
+
+    <div class="padded-left padded-right padded-bottom-page">
+
+        <div class="inputContainer">
+            <h1>Mess Cleanup</h1>
+            <p class="fieldDescription">
+                Finds duplicate and ghost library entries caused by renaming / moving files,
+                lists orphaned metadata folders, and can forget them (DB only — media files are never deleted).
+                Workflow: <b>Scan → review → Forget ghosts → Rescan</b>.
+            </p>
+        </div>
+
+        <div class="verticalSection" style="margin: 1em 0;">
+            <button is="emby-button" type="button" id="btnScan" class="raised button-submit block">
+                <span>Run full scan</span>
+            </button>
+            <button is="emby-button" type="button" id="btnRescan" class="raised block">
+                <span>Force "Scan Media Library" now</span>
+            </button>
+            <span id="scanStatus" class="fieldDescription"></span>
+        </div>
+
+        <div id="results"></div>
+
+    </div>
+
+    <script type="text/javascript">
+
+        (function () {
+            'use strict';
+
+            function fetchJson(method, url, body) {
+                return ApiClient.fetch({
+                    url: ApiClient.getUrl(url),
+                    type: method,
+                    dataType: 'json',
+                    data: body ? JSON.stringify(body) : undefined,
+                    contentType: body ? 'application/json' : undefined
+                });
+            }
+
+            function esc(text) {
+                var div = document.createElement('div');
+                div.textContent = text == null ? '' : String(text);
+                return div.innerHTML;
+            }
+
+            function itemRow(item, showCheckbox) {
+                var pathStyle = item.pathExists || !item.path ? '' : 'color:#c33;';
+                return '<tr>' +
+                    (showCheckbox ? '<td><input type="checkbox" class="chk-forget" value="' + esc(item.id) + '"/></td>' : '') +
+                    '<td>' + esc(item.name) + (item.year ? ' (' + item.year + ')' : '') + '</td>' +
+                    '<td>' + esc(item.type) + '</td>' +
+                    '<td style="' + pathStyle + '">' + esc(item.path || '(no file)') + '</td>' +
+                    '</tr>';
+            }
+
+            function renderDuplicates(groups) {
+                if (!groups.length) return '';
+                var html = '<h2>Duplicate groups (' + groups.length + ')</h2>' +
+                    '<p class="fieldDescription">Groups where some entries are offline/missing are the ones to clean: keep the live entry, forget the ghosts.</p>';
+                groups.forEach(function (group, gi) {
+                    var cls = { 0: 'Ghost suspect', 1: 'Merged versions', 2: 'Ambiguous' }[group['class']] || group['class'];
+                    html += '<h3>' + esc(cls) + ' — matched by ' + esc(group.matchReason) + '</h3>' +
+                        '<div class="paperList" style="overflow-x:auto"><table style="min-width:60%">' +
+                        '<thead><tr>' +
+                        (group['class'] === 0 ? '<th style="width:2em">Forget</th>' : '') +
+                        '<th>Name</th><th>Type</th><th>Path</th></tr></thead><tbody>' +
+                        group.items.map(function (item) { return itemRow(item, group['class'] === 0); }).join('') +
+                        '</tbody></table></div>';
+                });
+                return html;
+            }
+
+            function renderGhosts(ghosts) {
+                if (!ghosts.length) return '';
+                var html = '<h2>Ghosts / path changes (' + ghosts.length + ')</h2>' +
+                    '<p class="fieldDescription">These entries point at files that no longer exist. If a replacement was found, verify it plays first.</p>';
+                html += '<div class="paperList" style="overflow-x:auto"><table style="min-width:60%">' +
+                    '<thead><tr><th style="width:2em">Forget</th><th>Item</th><th>Library</th><th>Missing path</th><th>Replacement?</th></tr></thead><tbody>';
+                ghosts.forEach(function (g) {
+                    html += '<tr>' +
+                        '<td><input type="checkbox" class="chk-forget" value="' + esc(g.ghost.id) + '"/></td>' +
+                        '<td>' + esc(g.ghost.name) + (g.ghost.year ? ' (' + g.ghost.year + ')' : '') + '</td>' +
+                        '<td>' + esc(g.libraryName) + '</td>' +
+                        '<td style="color:#c33">' + esc(g.oldPath) + '</td>' +
+                        '<td>' + (g.candidate
+                            ? 'Likely: ' + esc(g.candidate.path)
+                            : '<i>' + esc(g.note) + '</i>') + '</td>' +
+                        '</tr>';
+                });
+                html += '</tbody></table></div>';
+                return html;
+            }
+
+            function renderOrphans(orphans) {
+                if (!orphans.length) return '';
+                var html = '<h2>Orphaned metadata (' + orphans.length + ')</h2>' +
+                    '<p class="fieldDescription">Metadata folders under the server data directory whose library item no longer exists. Safe to delete (media and NFO files for existing items are not touched).</p>';
+                html += '<div class="paperList" style="overflow-x:auto"><table style="min-width:60%">' +
+                    '<thead><tr><th style="width:2em">Delete</th><th>Item id folder</th><th>Size</th></tr></thead><tbody>';
+                orphans.forEach(function (o) {
+                    html += '<tr>' +
+                        '<td><input type="checkbox" class="chk-orphan" value="' + esc(o.path) + '"/></td>' +
+                        '<td>' + esc(o.path) + '</td>' +
+                        '<td>' + (o.sizeBytes / 1024).toFixed(1) + ' KB</td>' +
+                        '</tr>';
+                });
+                html += '</tbody></table></div>';
+                return html;
+            }
+
+            function actionButton(id, label) {
+                return '<div class="verticalSection" style="margin:0.5em 0">' +
+                    '<button is="emby-button" type="button" id="' + id + '" class="raised button-cancel" style="display:none">' +
+                    '<span>' + label + '</span></button></div>';
+            }
+
+            function runScan() {
+                Dashboard.showLoadingMsg();
+                fetchJson('GET', 'MessCleanup/Scan').then(function (report) {
+                    var html = renderDuplicates(report.duplicateGroups) +
+                        renderGhosts(report.ghosts) +
+                        renderOrphans(report.orphanedMetadata) +
+                        actionButton('btnForget', 'Forget selected items (DB only, files stay)') +
+                        actionButton('btnDeleteOrphans', 'Delete selected orphan metadata folders');
+                    document.getElementById('results').innerHTML =
+                        html || '<h2>All clean!</h2><p class="fieldDescription">No duplicates, ghosts or orphaned metadata found.</p>';
+
+                    var anyForgets = document.querySelectorAll('.chk-forget').length > 0;
+                    var anyOrphans = document.querySelectorAll('.chk-orphan').length > 0;
+                    if (anyForgets) document.getElementById('btnForget').style.display = '';
+                    if (anyOrphans) document.getElementById('btnDeleteOrphans').style.display = '';
+
+                    document.getElementById('btnForget').addEventListener('click', function () {
+                        var ids = Array.prototype.map.call(document.querySelectorAll('.chk-forget:checked'), function (c) { return c.value; });
+                        if (!ids.length) return;
+                        if (!confirm('Forget ' + ids.length + ' item(s) from the library database?\nMedia files on disk are NOT deleted.')) return;
+                        fetchJson('POST', 'MessCleanup/ForgetItems', { Ids: ids }).then(function (res) {
+                            alert(res.rows.map(function (r) { return (r.success ? 'OK: ' : 'FAIL: ') + r.subject + ' — ' + r.message; }).join('\n'));
+                            runScan();
+                        });
+                    });
+
+                    document.getElementById('btnDeleteOrphans').addEventListener('click', function () {
+                        var paths = Array.prototype.map.call(document.querySelectorAll('.chk-orphan:checked'), function (c) { return c.value; });
+                        if (!paths.length) return;
+                        if (!confirm('Delete ' + paths.length + ' orphaned metadata folder(s)?')) return;
+                        fetchJson('POST', 'MessCleanup/DeleteOrphans', { Paths: paths }).then(function (res) {
+                            alert(res.rows.map(function (r) { return (r.success ? 'OK: ' : 'FAIL: ') + r.subject + ' — ' + r.message; }).join('\n'));
+                            runScan();
+                        });
+                    });
+
+                    Dashboard.hideLoadingMsg();
+                }).catch(function (err) {
+                    Dashboard.alert('Scan failed: ' + err);
+                    Dashboard.hideLoadingMsg();
+                });
+            }
+
+            document.addEventListener('pageshow', function (e) {
+                if (!e.detail || !e.detail.isRestored) {
+                    document.getElementById('btnScan').addEventListener('click', runScan);
+                    document.getElementById('btnRescan').addEventListener('click', function () {
+                        if (!confirm('Trigger the built-in "Scan Media Library" task now?')) return;
+                        fetchJson('POST', 'MessCleanup/Rescan').then(function () {
+                            document.getElementById('scanStatus').textContent = 'Library scan started.';
+                        });
+                    });
+                }
+            });
+
+        })();
+
+    </script>
+</div>

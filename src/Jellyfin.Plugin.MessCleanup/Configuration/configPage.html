@@ -1,0 +1,72 @@
+<div id="messCleanupConfigPage" data-role="page" class="page type-interior pluginConfigurationPage messCleanupConfigPage"
+     data-require="emby-input,emby-button,emby-select,emby-checkbox">
+
+    <div class="padded-left padded-right padded-bottom-page">
+
+        <form id="messCleanupConfigForm">
+
+            <h1>Mess Cleanup Options</h1>
+
+            <div class="inputContainer">
+                <label is="emby-checkbox" class="emby-checkbox-label">
+                    <input id="ReportAllExistingDuplicates" name="ReportAllExistingDuplicates" is="emby-checkbox" type="checkbox" />
+                    <span class="checkboxLabel">Report duplicates where every entry has a valid file (ambiguous)</span>
+                </label>
+                <div class="fieldDescription">Off by default: only groups with missing/offline entries are shown.</div>
+            </div>
+
+            <div class="inputContainer">
+                <label is="emby-checkbox" class="emby-checkbox-label">
+                    <input id="IgnoreMergedVersions" name="IgnoreMergedVersions" is="emby-checkbox" type="checkbox" />
+                    <span class="checkboxLabel">Ignore merged movie versions (Merge Versions feature)</span>
+                </label>
+            </div>
+
+            <div class="inputContainer">
+                <label is="emby-checkbox" class="emby-checkbox-label">
+                    <input id="DeleteFileLocation" name="DeleteFileLocation" is="emby-checkbox" type="checkbox" />
+                    <span class="checkboxLabel">DANGEROUS: also delete files when forgetting items</span>
+                </label>
+                <div class="fieldDescription">Leave OFF. When off, forgetting only removes the library database entry; media files stay on disk.</div>
+            </div>
+
+            <div>
+                <button is="emby-button" type="submit" class="raised button-submit block">
+                    <span>${ButtonSave}</span>
+                </button>
+            </div>
+
+        </form>
+    </div>
+
+    <script type="text/javascript">
+        var MessCleanupConfig = {
+            pluginUniqueId: '52eeffad-be80-41c7-a4c1-e5648c3555af'
+        };
+
+        document.addEventListener('pageshow', function (e) {
+            var page = document.getElementById('messCleanupConfigPage');
+            if (!e.detail || !e.detail.isRestored) {
+                ApiClient.getPluginConfiguration(MessCleanupConfig.pluginUniqueId).then(function (config) {
+                    page.querySelector('#ReportAllExistingDuplicates').checked = config.ReportAllExistingDuplicates;
+                    page.querySelector('#IgnoreMergedVersions').checked = config.IgnoreMergedVersions;
+                    page.querySelector('#DeleteFileLocation').checked = config.DeleteFileLocation;
+                });
+            }
+        });
+
+        document.getElementById('messCleanupConfigForm').addEventListener('submit', function (e) {
+            Dashboard.showLoadingMsg();
+            ApiClient.getPluginConfiguration(MessCleanupConfig.pluginUniqueId).then(function (config) {
+                config.ReportAllExistingDuplicates = document.getElementById('messCleanupConfigPage').querySelector('#ReportAllExistingDuplicates').checked;
+                config.IgnoreMergedVersions = document.getElementById('messCleanupConfigPage').querySelector('#IgnoreMergedVersions').checked;
+                config.DeleteFileLocation = document.getElementById('messCleanupConfigPage').querySelector('#DeleteFileLocation').checked;
+                ApiClient.updatePluginConfiguration(MessCleanupConfig.pluginUniqueId, config).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+            });
+            e.preventDefault();
+            return false;
+        });
+    </script>
+</div>

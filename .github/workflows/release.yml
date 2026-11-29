@@ -1,0 +1,60 @@
+# CD: on a v* tag, build the plugin, publish it as a GitHub Release asset and
+# regenerate dist/manifest.json (committed back to main) so Jellyfin sees the
+# new version. The URL to paste into Jellyfin never changes:
+#
+#   https://raw.githubusercontent.com/felipereyel/jellyfin-mess-cleanup/main/dist/manifest.json
+#
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build (version from the tag, e.g. v1.0.0.0 -> 1.0.0.0)
+        run: >
+          dotnet build -c Release
+          -p:Version=${GITHUB_REF_NAME#v}
+          -p:AssemblyVersion=${GITHUB_REF_NAME#v}
+          -p:FileVersion=${GITHUB_REF_NAME#v}
+          src/Jellyfin.Plugin.MessCleanup
+
+      - name: Package .abp and regenerate manifest
+        run: |
+          python3 scripts/make_catalog.py \
+            --dll src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll \
+            --out dist \
+            --base-url "https://raw.githubusercontent.com/${{ github.repository }}/main/dist" \
+            --zip-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Jellyfin.Plugin.MessCleanup.abp" \
+            --source-url "https://github.com/${{ github.repository }}" \
+            --version "${GITHUB_REF_NAME#v}"
+
+      - name: Create GitHub Release with the .abp asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/Jellyfin.Plugin.MessCleanup.abp \
+            --title "Mess Cleanup ${GITHUB_REF_NAME}" \
+            --notes "Jellyfin plugin release ${GITHUB_REF_NAME} (targetAbi 10.10.0). Update the repository manifest in Jellyfin to pick it up."
+
+      - name: Commit the updated manifest to the default branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist/manifest.json
+          git commit -m "chore: update catalog manifest for ${GITHUB_REF_NAME}"
+          git push

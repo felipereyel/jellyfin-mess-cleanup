@@ -1,8 +1,9 @@
-# CD: on a v* tag, build the plugin, publish it as a GitHub Release asset and
-# regenerate dist/manifest.json (committed back to main) so Jellyfin sees the
-# new version. The URL to paste into Jellyfin never changes:
+# CD: on a v* tag, build the plugin and publish it as a GitHub Release asset.
+# The catalog manifest lives in a separate repo (felipereyel/jellyfin-manifest)
+# whose sync workflow picks up new releases automatically — this repo never
+# touches manifests. The URL to paste into Jellyfin is:
 #
-#   https://raw.githubusercontent.com/felipereyel/jellyfin-mess-cleanup/main/dist/manifest.json
+#   https://raw.githubusercontent.com/felipereyel/jellyfin-manifest/main/manifest.json
 #
 name: release
 
@@ -22,9 +23,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 9.0.x
 
-      - name: Build (version from the tag, e.g. v1.0.0.0 -> 1.0.0.0)
+      - name: Build (version from the tag, e.g. v1.1.0.0 -> 1.1.0.0)
         run: >
           dotnet build -c Release
           -p:Version=${GITHUB_REF_NAME#v}
@@ -32,31 +33,19 @@ jobs:
           -p:FileVersion=${GITHUB_REF_NAME#v}
           src/Jellyfin.Plugin.MessCleanup
 
-      - name: Package .abp and regenerate manifest
-        run: |
-          python3 scripts/make_catalog.py \
-            --dll src/Jellyfin.Plugin.MessCleanup/bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll \
-            --out dist \
-            --base-url "https://raw.githubusercontent.com/${{ github.repository }}/main/dist" \
-            --zip-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Jellyfin.Plugin.MessCleanup.abp" \
-            --source-url "https://github.com/${{ github.repository }}" \
-            --version "${GITHUB_REF_NAME#v}"
+      - name: Package the release .zip
+        run: >
+          python3 scripts/make_catalog.py
+          --dll src/Jellyfin.Plugin.MessCleanup/bin/Release/net9.0/Jellyfin.Plugin.MessCleanup.dll
+          --out dist
+          --zip-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Jellyfin.Plugin.MessCleanup.zip"
+          --version "${GITHUB_REF_NAME#v}"
 
-      - name: Create GitHub Release with the .abp asset
+      - name: Create GitHub Release with the .zip asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            dist/Jellyfin.Plugin.MessCleanup.abp \
+            dist/Jellyfin.Plugin.MessCleanup.zip \
             --title "Mess Cleanup ${GITHUB_REF_NAME}" \
-            --notes "Jellyfin plugin release ${GITHUB_REF_NAME} (targetAbi 10.10.0). Update the repository manifest in Jellyfin to pick it up."
-
-      - name: Commit the updated manifest to the default branch
-        run: |
-          git fetch origin main
-          git checkout -B main origin/main
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f dist/manifest.json
-          git commit -m "chore: update catalog manifest for ${GITHUB_REF_NAME}"
-          git push origin main
+            --notes "Jellyfin plugin release ${GITHUB_REF_NAME} (targetAbi 10.11.1). The jellyfin-manifest repository picks this up automatically."

@@ -39,7 +39,19 @@
                     dataType: 'json',
                     data: body ? JSON.stringify(body) : undefined,
                     contentType: body ? 'application/json' : undefined
-                });
+                }).then(normalizeKeys);
+            }
+
+            function normalizeKeys(value) {
+                if (Array.isArray(value)) return value.map(normalizeKeys);
+                if (value && typeof value === 'object') {
+                    var out = {};
+                    Object.keys(value).forEach(function (key) {
+                        out[key.charAt(0).toLowerCase() + key.slice(1)] = normalizeKeys(value[key]);
+                    });
+                    return out;
+                }
+                return value;
             }
 
             function esc(text) {
@@ -59,7 +71,7 @@
             }
 
             function renderDuplicates(groups) {
-                if (!groups.length) return '';
+                if (!groups || !groups.length) return '';
                 var html = '<h2>Duplicate groups (' + groups.length + ')</h2>' +
                     '<p class="fieldDescription">Groups where some entries are offline/missing are the ones to clean: keep the live entry, forget the ghosts.</p>';
                 groups.forEach(function (group, gi) {
@@ -76,7 +88,7 @@
             }
 
             function renderGhosts(ghosts) {
-                if (!ghosts.length) return '';
+                if (!ghosts || !ghosts.length) return '';
                 var html = '<h2>Ghosts / path changes (' + ghosts.length + ')</h2>' +
                     '<p class="fieldDescription">These entries point at files that no longer exist. If a replacement was found, verify it plays first.</p>';
                 html += '<div class="paperList" style="overflow-x:auto"><table style="min-width:60%">' +
@@ -97,7 +109,7 @@
             }
 
             function renderOrphans(orphans) {
-                if (!orphans.length) return '';
+                if (!orphans || !orphans.length) return '';
                 var html = '<h2>Orphaned metadata (' + orphans.length + ')</h2>' +
                     '<p class="fieldDescription">Metadata folders under the server data directory whose library item no longer exists. Safe to delete (media and NFO files for existing items are not touched).</p>';
                 html += '<div class="paperList" style="overflow-x:auto"><table style="min-width:60%">' +

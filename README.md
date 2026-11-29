@@ -45,57 +45,44 @@ in the csproj (`net8.0` for 10.10/10.11, per the Jellyfin release notes).
 
 ## Install
 
-### Option A — GitLab CI/CD + Pages (recommended: no server file access needed)
+### Option A — GitHub Actions + Releases (already configured for this repo)
 
-The repo ships a `.gitlab-ci.yml` that turns the project into a self-hosting plugin
-repository. One-time setup, everything after that is automatic:
+The repo ships a GitHub Actions pipeline (`.github/workflows/release.yml`) that makes the
+repository its own Jellyfin plugin catalog. **No server file access needed.**
 
-1. **Create the repo** — on gitlab.com: **New project → Create blank project**, name it
-   `jellyfin-mess-cleanup`, visibility **Public** (GitLab Pages on the free tier requires
-   a public project so Jellyfin can download the package).
-2. **Push this folder**:
+**One-time install** (already done for `felipereyel/jellyfin-mess-cleanup`):
 
-   ```bash
-   cd jellyfin-mess-cleanup
-   git init -b main
-   git add -A
-   git commit -m "Mess Cleanup plugin with CI/CD"
-   git remote add origin https://gitlab.com/<YOU>/jellyfin-mess-cleanup.git
-   git push -u origin main
-   ```
+1. In Jellyfin: **Dashboard → Plugins → Repositories → (+)** and add:
+   `https://raw.githubusercontent.com/felipereyel/jellyfin-mess-cleanup/main/dist/manifest.json`
+2. Open the **Catalog**, install "Mess Cleanup", restart Jellyfin when prompted.
 
-   Pushing over HTTPS with 2FA enabled needs a Personal Access Token
-   (`Settings → Access tokens → write_repository`) as the password.
+The server verifies the download against the manifest MD5 `checksum` and `targetAbi`
+(`10.10.0`) before installing.
 
-3. **Let the pipeline run** (Build → Pipelines, ~2 min on shared runners):
-   - `build` — `dotnet build` against `Jellyfin.Controller`/`Jellyfin.Model` `10.10.*`
-     (pinned in `Directory.Build.props`).
-   - `pages` — packages the DLL as `Jellyfin.Plugin.MessCleanup.abp`, computes the MD5
-     checksum, generates `manifest.json` + `index.html` and publishes them on
-     **GitLab Pages**.
-   - `release-package` — on a `v*` tag only, also uploads the `.abp` as a versioned
-     generic package.
-4. **Copy the repository URL** — Deploy → Pages, or read it from the `pages` job log:
-   `https://<YOU>.gitlab.io/jellyfin-mess-cleanup/manifest.json`
-5. **Install in Jellyfin** — Dashboard → Plugins → Repositories → **(+)**, paste the URL,
-   open **Catalog**, install "Mess Cleanup", restart Jellyfin when prompted.
-
-From then on: every push to the default branch republishes the manifest; bump
-`PLUGIN_VERSION` in `.gitlab-ci.yml` and Jellyfin's "Check for plugin updates" will
-offer the new build (versions are validated against the manifest MD5 checksum).
-To re-target another Jellyfin release, change `JellyfinVersion` in
-`Directory.Build.props` and `TARGET_ABI` in `scripts/make_catalog.py`.
-
-To regenerate the catalog files locally instead (same script the CI uses):
+**Shipping a new version** — just tag; the pipeline does the rest:
 
 ```bash
-dotnet build -c Release src/Jellyfin.Plugin.MessCleanup
-python3 scripts/make_catalog.py --out dist \
-    --base-url "https://<YOU>.gitlab.io/jellyfin-mess-cleanup" \
-    --source-url "https://gitlab.com/<YOU>/jellyfin-mess-cleanup"
+git tag v1.0.0.1
+git push origin v1.0.0.1
 ```
 
-### Option B — manual copy (requires shell/file access)
+The workflow builds the DLL (version taken from the tag), attaches the `.abp` to a GitHub
+Release, regenerates `dist/manifest.json` with the new checksum/`zipUrl` and commits it
+back to `main`. The manifest URL stays the same forever, so Jellyfin's
+"Check for plugin updates" picks up every release automatically.
+
+**Using from your own fork** — update the coordinates in
+`.github/workflows/release.yml` (`raw.githubusercontent.com/<YOU>/<REPO>/main/dist`) and
+in the `--zip-url` release path, then push a `v*` tag.
+
+### Option B — GitLab CI/CD + Pages (alternative host)
+
+The repo also ships `.gitlab-ci.yml` with the same flow: push to a GitLab project and the
+`pages` job publishes `manifest.json` + the `.abp` on GitLab Pages. Paste
+`https://<YOU>.gitlab.io/jellyfin-mess-cleanup/manifest.json` into Jellyfin's Repositories.
+Bump `PLUGIN_VERSION` in `.gitlab-ci.yml` on each release.
+
+### Option C — manual copy (requires shell/file access)
 
 Copy `bin/Release/net8.0/Jellyfin.Plugin.MessCleanup.dll` to:
 

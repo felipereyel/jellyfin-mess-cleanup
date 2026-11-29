@@ -68,14 +68,17 @@ def main() -> None:
     ap.add_argument("--dll", default=DEFAULT_DLL, help="path to the built plugin DLL")
     ap.add_argument("--out", default="dist", help="output directory (Pages root)")
     ap.add_argument("--base-url", required=True,
-                    help="public base URL of the hosted repository, e.g. GitLab Pages URL")
+                    help="public base URL hosting manifest.json (GitLab Pages dir or raw GitHub dir)")
+    ap.add_argument("--zip-url", default="",
+                    help="direct download URL of the .abp (default: <base-url>/<abp>; used when the "
+                         "manifest is served from one place and the package from another, e.g. GitHub releases)")
     ap.add_argument("--source-url", default="",
                     help="project page URL (shown in the manifest; optional)")
     ap.add_argument("--version", default=DEFAULT_VERSION, help="plugin version string")
     args = ap.parse_args()
 
     base_url = args.base_url.rstrip("/")
-    zip_url = f"{base_url}/{ABP_FILENAME}"
+    zip_url = args.zip_url or f"{base_url}/{ABP_FILENAME}"
     manifest_url = f"{base_url}/manifest.json"
     source_url = args.source_url or base_url
 

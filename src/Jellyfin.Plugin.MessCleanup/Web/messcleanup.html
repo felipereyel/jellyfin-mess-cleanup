@@ -9,7 +9,13 @@
             <p class="fieldDescription">
                 Finds duplicate and ghost library entries caused by renaming / moving files,
                 lists orphaned metadata folders, and can forget them (DB only — media files are never deleted).
-                Workflow: <b>Scan → review → Forget ghosts → Rescan</b>.
+                Workflow:
+                <b>1. "Run full scan"</b> —
+                <b>2. Review</b> the results (red paths = file missing on disk) and select what to clean
+                ("Select all" checkboxes grab everything at once) —
+                <b>3. "Forget selected items"</b> to drop stale library entries from the DB, and/or
+                "Delete selected orphan metadata folders" —
+                <b>4. Force "Scan Media Library" now</b> to rebuild the library afterwards.
             </p>
         </div>
 
@@ -125,10 +131,31 @@
                 return html;
             }
 
-            function actionButton(id, label) {
-                return '<div class="verticalSection" style="margin:0.5em 0">' +
+            function actionButton(id, label, masterId, masterLabel) {
+                var html = '<div class="verticalSection" style="margin:0.5em 0">' +
                     '<button is="emby-button" type="button" id="' + id + '" class="raised button-cancel" style="display:none">' +
-                    '<span>' + label + '</span></button></div>';
+                    '<span>' + label + '</span></button>';
+                if (masterId) {
+                    html += '<div style="margin-top:0.35em"><label style="display:none;cursor:pointer;font-weight:600" id="' + masterId + 'Wrap">' +
+                        '<input type="checkbox" id="' + masterId + '"/> ' + masterLabel + '</label></div>';
+                }
+                return html + '</div>';
+            }
+
+            function wireSelectAll(masterId, rowClass) {
+                var master = document.getElementById(masterId);
+                var wrap = document.getElementById(masterId + 'Wrap');
+                var rows = document.querySelectorAll('.' + rowClass);
+                if (!master || !wrap || !rows.length) return;
+                wrap.style.display = '';
+                master.addEventListener('change', function () {
+                    Array.prototype.forEach.call(document.querySelectorAll('.' + rowClass), function (c) { c.checked = master.checked; });
+                });
+                var sync = function () {
+                    var all = document.querySelectorAll('.' + rowClass);
+                    master.checked = all.length > 0 && all.length === document.querySelectorAll('.' + rowClass + ':checked').length;
+                };
+                Array.prototype.forEach.call(rows, function (c) { c.addEventListener('change', sync); });
             }
 
             function runScan() {
@@ -137,8 +164,8 @@
                     var html = renderDuplicates(report.duplicateGroups) +
                         renderGhosts(report.ghosts) +
                         renderOrphans(report.orphanedMetadata) +
-                        actionButton('btnForget', 'Forget selected items (DB only, files stay)') +
-                        actionButton('btnDeleteOrphans', 'Delete selected orphan metadata folders');
+                        actionButton('btnForget', 'Forget selected items (DB only, files stay)', 'chkAllForget', 'Select all items') +
+                        actionButton('btnDeleteOrphans', 'Delete selected orphan metadata folders', 'chkAllOrphans', 'Select all folders');
                     document.getElementById('results').innerHTML =
                         html || '<h2>All clean!</h2><p class="fieldDescription">No duplicates, ghosts or orphaned metadata found.</p>';
 
@@ -146,6 +173,9 @@
                     var anyOrphans = document.querySelectorAll('.chk-orphan').length > 0;
                     if (anyForgets) document.getElementById('btnForget').style.display = '';
                     if (anyOrphans) document.getElementById('btnDeleteOrphans').style.display = '';
+
+                    wireSelectAll('chkAllForget', 'chk-forget');
+                    wireSelectAll('chkAllOrphans', 'chk-orphan');
 
                     document.getElementById('btnForget').addEventListener('click', function () {
                         var ids = Array.prototype.map.call(document.querySelectorAll('.chk-forget:checked'), function (c) { return c.value; });

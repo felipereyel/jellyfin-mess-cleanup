@@ -4,8 +4,8 @@
     <JellyfinVersion>10.11.0</JellyfinVersion>
     <LangVersion>latest</LangVersion>
     <!-- Plugin version shown in the catalog; bump on each release and keep in sync with the manifest. -->
-    <Version>1.1.0.1</Version>
-    <AssemblyVersion>1.1.0.1</AssemblyVersion>
-    <FileVersion>1.1.0.1</FileVersion>
+    <Version>1.1.1.0</Version>
+    <AssemblyVersion>1.1.1.0</AssemblyVersion>
+    <FileVersion>1.1.1.0</FileVersion>
   </PropertyGroup>
 </Project>
